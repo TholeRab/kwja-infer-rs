@@ -10,8 +10,8 @@
 | `assets/models/` | ONNX 模型 2 个、cuBLAS 权重包、ckpt 转换的 safetensors 权重与查表 | 2.6 GB |
 | `assets/ort/` | onnxruntime-gpu 1.23.2（含 CUDA provider） | 389 MB |
 | `assets/tokenizers/` | 两个 HF 模型的 tokenizer 文件 | 3.2 MB |
-| `assets/dicts/` | kwja 2.6.0 自带的 jumandic 词典 | 83 MB |
-| `assets/cuda/` | CUDA 12 + cuDNN 9 运行库 17 个 DLL | **2.1 GB** |
+| `assets/dicts/` | kwja 2.6.0 的 `resource/`（jumandic、读音词表）＋ `jinf` 包的活用表 | 83 MB |
+| `assets/cuda/` | CUDA 12 + cuDNN 9 运行库 17 个 DLL（`fetch-assets.py --only cuda` 只拷推理必需的 13 个） | **2.1 GB** |
 
 **合计约 5.2 GB。全部不进 git**（见 `.gitignore`），
 分发时随可执行文件一起打包。
@@ -86,6 +86,18 @@ graph 必须先于 ops/cnn/adv 装入。顺序写在 `session.rs` 的 `CUDA_DLLS
 
 CUDA 运行库已拷进本仓 `assets/cuda/`，`KWJA_CUDA_DLL_DIR` 可覆盖该路径。
 
+## dicts/
+
+| 文件 | 来源 | 谁在读 |
+| --- | --- | --- |
+| `jumandic/{jumandic.db,jumandic_canon.db,grammar.json}` | kwja 2.6.0 `resource/jumandic` | `crates/pipeline/src/jumandic.rs` |
+| `jinf.json`、`e_basic_stem_suffix.json` | **`jinf` 包的 `data/`**（kwja 的依赖，不是 kwja 包里的文件） | `crates/pipeline/src/jinf.rs`（词素 lemma） |
+| `reading_vocab.txt` | kwja 2.6.0 `resource/reading_prediction/vocab.txt` | **无**：当前推理链不读它，留着只为与上游素材对齐 |
+
+**★jinf 两张表不在 kwja 包里**：`fetch-assets.py` 以前只拷 `resource/jumandic`，
+克隆仓跑完仍缺 `jinf.json`，词阶段会在加载时报 `读 jinf.json 失败`。
+现在 `--only dicts` 会连 jinf 包一起拷。
+
 ## tokenizers/
 
 两个 HF 缓存目录，保留 `snapshots/<hash>/` 结构（代码按此结构查找）：
@@ -107,6 +119,14 @@ python tools/fetch-assets.py --only models
 
 # 2. 跑一遍全量测试，确认没破坏
 cargo test --workspace
+
+# 3. 核对运行期必需文件（只读盘；缺项会逐条列出）
+python tools/fetch-assets.py --check
 ```
+
+★`--only models` 只产出 `char_dynamic.onnx` 与 `word_encoder7.onnx`。
+`heads_fused.onnx`、`dep_type.onnx`、`word_heads.safetensors`、`word_tables.json`、
+`cublas/{weights.bin,manifest.json}` 与两个 ckpt safetensors 由上游导出流程产出，
+**不随仓发布**，更新素材时要单独补上（README「素材装配」有完整清单）。
 
 **★拷完要更新本文件的体积与版本记录。**
