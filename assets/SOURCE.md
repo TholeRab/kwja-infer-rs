@@ -16,6 +16,36 @@
 **合计约 5.2 GB。全部不进 git**（见 `.gitignore`），
 分发时随可执行文件一起打包。
 
+## 运行期必需文件
+
+程序在加载阶段逐项读取下表。缺任何一项都会直接报错退出，不静默降级；
+`python tools/fetch-assets.py --check` 核对的正是这张表。
+
+| 路径 | 谁在读 | 缺失时 |
+| --- | --- | --- |
+| `models/char_dynamic.onnx` | 字符阶段（ORT） | 编码后端创建失败 |
+| `models/word_encoder7.onnx` | 词阶段编码器（ORT） | 同上 |
+| `models/word_heads.safetensors` | 词阶段 13 头权重 | 读该文件失败 |
+| `models/word_tables.json` | 词阶段常量表与 id 映射 | 读该文件失败 |
+| `models/cublas/{weights.bin,manifest.json}` | 默认头前向（cuBLAS 直调） | 找不到 models/cublas 权重，拒绝启动 |
+| `models/heads_fused.onnx`、`models/dep_type.onnx` | `KWJA_BACKEND=ort` 的头前向 | 找不到两张头图，拒绝启动 |
+| `dicts/jumandic/{jumandic.db,jumandic_canon.db,grammar.json}` | JUMAN 词典 | CDB 打不开／读 grammar.json 失败 |
+| `dicts/jinf.json`、`dicts/e_basic_stem_suffix.json` | 活用形变换（词素 lemma） | 读 jinf.json 失败 |
+| `ort/onnxruntime/capi/onnxruntime.dll`、`onnxruntime_providers_cuda.dll` | ORT 运行时（绝对路径加载） | 找不到 onnxruntime.dll／CUDA EP 起不来 |
+| `cuda/` 下的 CUDA 与 cuDNN 运行库 | ORT CUDA EP 与 cuBLAS 头 | 预载仅告警，随后落 CPU 或头加载失败 |
+| `tokenizers/models--ku-nlp--deberta-v2-base-japanese{,-char-wwm}/snapshots/<hash>/` | word 侧 `tokenizer.json`、char 侧 `vocab.txt` | snapshots 目录不存在或不唯一 |
+
+**★头前向的两组权重至少要有其一**：默认 `cublas` 路线要 `models/cublas/`；
+`KWJA_BACKEND=ort` 要 `heads_fused.onnx` ＋ `dep_type.onnx`。两组都在时走前者。
+
+**★可以缺的**（只服务特定路线，或缺了不影响推理）：
+
+| 路径 | 说明 |
+| --- | --- |
+| `models/word_encoder7.onnx.data` | 当前图不引用外部权重（引用数 0），发行包会删 |
+| `models/char_deberta-v2-base-wwm.safetensors`、`word_deberta-v2-base.safetensors` | 只有 `KWJA_BACKEND=candle` 读 |
+| `dicts/reading_vocab.txt` | 推理链不读它，仅与上游素材对齐 |
+
 ## models/
 
 | 文件 | 大小 | 来源 |
